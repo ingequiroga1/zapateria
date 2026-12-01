@@ -1,3 +1,6 @@
+import InventoryLots from "./InventoryLots.jsx";
+import EntryHistory from "./EntryHistory.jsx";
+import LabelDialog from "./LabelDialog.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -146,6 +149,14 @@ function App() {
     [printJob, setPrintJob] = useState(null),
     [copies, setCopies] = useState("auto"),
     [labelSize, setLabelSize] = useState("60x40");
+  const [labelTarget, setLabelTarget] = useState(null);
+  const [lotEntry, setLotEntry] = useState(""),
+    [lotSale, setLotSale] = useState("");
+  function openLots(entry = "", sale = "") {
+    setLotEntry(entry);
+    setLotSale(sale);
+    setPage("lots");
+  }
   const [inventoryFilters, setInventoryFilters] = useState(emptyFilters);
   const inventoryProducts = filterProducts(data.products, inventoryFilters);
   const [returnSaleId, setReturnSaleId] = useState(null);
@@ -294,6 +305,10 @@ function App() {
     }
   }
   function print(entry, onlySelected = false) {
+    if (entry.status === "cancelled") {
+      notify("No se imprimen etiquetas de entradas anuladas.", true);
+      return;
+    }
     let items = onlySelected ? [active] : entry.items;
     if (!items?.length) return;
     const counts = items.map((r) =>
@@ -405,6 +420,7 @@ function App() {
               ["returns", History, "Devoluciones"],
               ["reports", History, "Reportes"],
               ["inventory", Package, "Inventario"],
+              ["lots", Package, "Lotes y trazabilidad"],
               ["history", History, "Historial de entradas"],
               ["suppliers", Store, "Proveedores"],
             ].map(([key, Icon, label]) => (
@@ -414,6 +430,10 @@ function App() {
                 onClick={() => {
                   setPage(key);
                   setMenu(false);
+                  if (key === "lots") {
+                    setLotEntry("");
+                    setLotSale("");
+                  }
                   if (key === "products") setCatalogSupplier("");
                   if (key === "returns") setReturnSaleId(null);
                 }}
@@ -437,7 +457,7 @@ function App() {
             <div className="profile">
               <span className="avatar">MT</span>
               <div>
-                Mitzi Diseños
+                Mi tienda
                 <small>
                   {client ? "Cuenta conectada" : "Espacio de demostración"}
                 </small>
@@ -467,6 +487,7 @@ function App() {
               <b>
                 {
                   {
+                    lots: "Lotes y trazabilidad",
                     returns: "Devoluciones",
                     reports: "Reportes",
                     sales: "Registro de ventas",
@@ -499,7 +520,9 @@ function App() {
                       <>
                         <span className="success-tag">
                           <Check size={15} />
-                          Confirmada
+                          {saved.status === "cancelled"
+                            ? "Anulada"
+                            : "Confirmada"}
                         </span>
                         <b>{saved.folio}</b>
                         <button className="secondary" onClick={reset}>
@@ -848,7 +871,7 @@ function App() {
                     <p className="muted">Así se verá en tus productos</p>
                     <div className="label-stage">
                       <div className="price-label">
-                        <div className="label-brand">Mitzi Diseños</div>
+                        <div className="label-brand">MI TIENDA</div>
                         <strong>
                           {active?.name
                             ? labelName(active)
@@ -886,34 +909,20 @@ function App() {
                         Al confirmar se preparan todas las etiquetas. El precio
                         impreso es el precio de venta.
                       </p>
-                      {saved && (
+                      {saved && saved.status !== "cancelled" && (
                         <>
                           <button
                             className="secondary full"
-                            onClick={() => print(saved)}
+                            onClick={() => setLabelTarget({ entry: saved })}
                           >
                             <Printer size={16} />
                             Reimprimir entrada
                           </button>
-                          <label>
-                            Copias del artículo seleccionado
-                            <input
-                              type="number"
-                              min="1"
-                              max="1000"
-                              value={
-                                copies === "auto"
-                                  ? active?.quantity || 1
-                                  : copies
-                              }
-                              onChange={(e) => setCopies(e.target.value)}
-                            />
-                          </label>
                           <button
                             className="text-button"
-                            onClick={() => print(saved, true)}
+                            onClick={() => setLabelTarget({ entry: saved })}
                           >
-                            Imprimir solo este artículo
+                            Elegir artículos y copias
                           </button>
                         </>
                       )}
@@ -969,10 +978,12 @@ function App() {
                 Photo={Photo}
                 initialSupplier={catalogSupplier}
                 onSuppliers={() => setPage("suppliers")}
+                onPrint={(p) => setLabelTarget({ product: p })}
               />
             )}
             {page === "sales" && (
               <Sales
+                onLots={(id) => openLots("", id)}
                 onReturn={(id) => {
                   setReturnSaleId(id);
                   setPage("returns");
@@ -1028,6 +1039,7 @@ function App() {
                             <th>Existencias</th>
                             <th>Costo</th>
                             <th>Precio venta</th>
+                            <th>Etiquetas</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1051,6 +1063,14 @@ function App() {
                               </td>
                               <td>{money(p.cost)}</td>
                               <td>{money(p.price)}</td>
+                              <td>
+                                <button
+                                  className="secondary"
+                                  onClick={() => setLabelTarget({ product: p })}
+                                >
+                                  Imprimir etiquetas
+                                </button>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1068,56 +1088,35 @@ function App() {
                 </div>
               </>
             )}
+            {page === "lots" && (
+              <InventoryLots
+                client={client}
+                data={data}
+                refresh={refresh}
+                notify={notify}
+                initialEntry={lotEntry}
+                initialSale={lotSale}
+              />
+            )}
             {page === "history" && (
-              <>
-                <PageTitle
-                  eyebrow="MOVIMIENTOS"
-                  title="Historial de entradas"
-                  subtitle="Consulta las últimas 100 entradas y vuelve a imprimir sus etiquetas."
-                />
-                <div className="panel list-panel">
-                  {data.entries.length ? (
-                    data.entries.map((e) => (
-                      <article className="history-row" key={e.id}>
-                        <span className="history-icon">
-                          <Truck />
-                        </span>
-                        <div>
-                          <h3>{e.folio}</h3>
-                          <p>
-                            {data.suppliers.find((s) => s.id === e.supplier_id)
-                              ?.name || "Proveedor"}{" "}
-                            · {dateLabel(e.entry_date)}
-                          </p>
-                          <small>
-                            {e.items.reduce(
-                              (s, r) => s + Number(r.quantity),
-                              0,
-                            )}{" "}
-                            piezas · {e.items.length} variantes
-                          </small>
-                        </div>
-                        <strong>{money(e.total)}</strong>
-                        <button className="secondary" onClick={() => print(e)}>
-                          <Printer size={16} />
-                          Reimprimir
-                        </button>
-                      </article>
-                    ))
-                  ) : (
-                    <Empty text="Aquí aparecerán las entradas confirmadas." />
-                  )}
-                </div>
-                <p className="hint">
-                  Reimprimir no modifica el inventario. El formato activo es{" "}
-                  {labelSize === "a4-30x20"
-                    ? "A4 · 3 × 2 cm"
-                    : labelSize === "a4"
-                      ? "A4 · 60 × 40 mm"
-                      : labelSize + " mm"}
-                  .
-                </p>
-              </>
+              <EntryHistory
+                onLots={(id) => openLots(id)}
+                data={data}
+                client={client}
+                refresh={refresh}
+                notify={notify}
+                onPrint={setLabelTarget}
+                onCancelled={(entry) => {
+                  setData((d) => ({
+                    ...d,
+                    entries: d.entries.map((e) =>
+                      e.id === entry.id ? entry : e,
+                    ),
+                  }));
+                  setSaved((s) => (s?.id === entry.id ? entry : s));
+                  setPrintJob(null);
+                }}
+              />
             )}
             {page === "suppliers" && (
               <>
@@ -1182,7 +1181,7 @@ function App() {
             )}
           </main>
           <div className="app-footer">
-            <span>Mitzi Diseños</span>
+            <span>Mi tienda</span>
             <span>Recepción e inventario de artículos de piel</span>
           </div>
         </div>
@@ -1231,6 +1230,14 @@ function App() {
           </button>
         </div>
       </dialog>
+      {labelTarget && (
+        <LabelDialog
+          target={labelTarget}
+          client={client}
+          onClose={() => setLabelTarget(null)}
+          onPrint={setPrintJob}
+        />
+      )}
       {printJob && <PrintLabels job={printJob} />}
     </>
   );
@@ -1300,7 +1307,7 @@ function Login({ client, onError, notice }) {
         <span className="brand-mark">
           <Store />
         </span>
-        <div className="eyebrow">Mitzi Diseños</div>
+        <div className="eyebrow">MI TIENDA</div>
         <h1>Bienvenido a tu tienda</h1>
         <p>Inicia sesión para recibir mercancía y consultar tu inventario.</p>
         <form onSubmit={login}>

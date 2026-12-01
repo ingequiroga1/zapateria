@@ -1,4 +1,4 @@
-export const demoSaleLines=sale=>({...sale,items:sale.items.map((i,n)=>({...i,id:`${sale.id}:${n}`}))});
+export const demoSaleLines=sale=>({...sale,items:sale.items.map((i,n)=>({...i,id:i.id && i.id!==i.product_id ? i.id : `${sale.id}:${n}`}))});
 export function returnBalance(sale,returns){return sale.items.map(i=>({...i,returned:returns.filter(r=>r.sale_id===sale.id).flatMap(r=>r.items).filter(r=>r.sale_item_id===i.id).reduce((s,r)=>s+Number(r.quantity),0)}))}
 export function validateReturn(payload,sale,returns){
  if(!sale||payload.sale_id!==sale.id)throw Error('Venta no disponible.');

@@ -1,8 +1,10 @@
 # Dependencias
 node_modules/
+**/node_modules/
 
 # Compilacion y cobertura
 dist/
+build/
 dist-ssr/
 coverage/
 *.tsbuildinfo
